@@ -65,6 +65,7 @@ func New(database *store.Store) http.Handler {
 	mux.HandleFunc("GET /api/health", a.health)
 	mux.HandleFunc("POST /api/auth/register", a.register)
 	mux.HandleFunc("POST /api/auth/login", a.login)
+	mux.HandleFunc("POST /api/auth/google", a.googleLogin)
 	mux.HandleFunc("POST /api/auth/logout", a.logout)
 	mux.Handle("GET /api/auth/me", a.authenticated(http.HandlerFunc(a.me)))
 	mux.Handle("GET /api/preferences", a.authenticated(http.HandlerFunc(a.getPreferences)))
