@@ -74,10 +74,22 @@ func TestPreferenceAccessRequiresSessionAndStaysUserScoped(t *testing.T) {
 		t.Fatalf("new account should receive an empty preference object, got %v", emptyPayload)
 	}
 
-	preferences := map[string]any{"displayName": "First User", "email": "preferences-first@example.test", "country": "Uganda", "currency": "UGX", "language": "English", "theme": "system", "notifications": true, "privacyInsights": true, "avatar": nil}
+	preferences := map[string]any{"displayName": "First User", "email": "preferences-first@example.test", "country": "Uganda", "currency": "UGX", "language": "English", "theme": "system", "notifications": true, "privacyInsights": true, "avatar": nil, "spaces": []map[string]any{{"id": "home", "name": "Home", "modules": []string{"transactions", "expenses", "work", "insights"}}}, "activeSpaceId": "home", "workEntries": []map[string]any{{"id": "entry-1", "date": "2026-11-29", "task": "Weekly report", "project": "Finance", "minutes": 45, "notes": ""}}}
 	updated := requestJSON(t, handler, first, http.MethodPut, "/api/preferences", preferences)
 	if updated.Code != http.StatusOK {
 		t.Fatalf("save preferences status = %d: %s", updated.Code, updated.Body.String())
+	}
+	saved := requestJSON(t, handler, first, http.MethodGet, "/api/preferences", nil)
+	var savedPayload map[string]any
+	if err := json.Unmarshal(saved.Body.Bytes(), &savedPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(savedPayload["spaces"].([]any)) != 1 || len(savedPayload["workEntries"].([]any)) != 1 {
+		t.Fatalf("space and work log preferences did not round-trip: %v", savedPayload)
+	}
+	invalid := requestJSON(t, handler, first, http.MethodPut, "/api/preferences", map[string]any{"displayName": "First User", "currency": "UGX", "theme": "system", "spaces": []map[string]any{{"id": "bad", "name": "Bad", "modules": []string{"unknown"}}}, "activeSpaceId": "bad"})
+	if invalid.Code != http.StatusBadRequest {
+		t.Fatalf("invalid space module status = %d, want %d", invalid.Code, http.StatusBadRequest)
 	}
 	otherUser := requestJSON(t, handler, second, http.MethodGet, "/api/preferences", nil)
 	var otherPayload map[string]any

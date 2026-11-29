@@ -29,15 +29,33 @@ type API struct {
 }
 
 type preferences struct {
-	DisplayName     string  `json:"displayName"`
-	Email           string  `json:"email"`
-	Country         string  `json:"country"`
-	Currency        string  `json:"currency"`
-	Language        string  `json:"language"`
-	Theme           string  `json:"theme"`
-	Notifications   bool    `json:"notifications"`
-	PrivacyInsights bool    `json:"privacyInsights"`
-	Avatar          *string `json:"avatar"`
+	DisplayName     string           `json:"displayName"`
+	Email           string           `json:"email"`
+	Country         string           `json:"country"`
+	Currency        string           `json:"currency"`
+	Language        string           `json:"language"`
+	Theme           string           `json:"theme"`
+	Notifications   bool             `json:"notifications"`
+	PrivacyInsights bool             `json:"privacyInsights"`
+	Avatar          *string          `json:"avatar"`
+	Spaces          []workspaceSpace `json:"spaces,omitempty"`
+	ActiveSpaceID   string           `json:"activeSpaceId,omitempty"`
+	WorkEntries     []workEntry      `json:"workEntries,omitempty"`
+}
+
+type workspaceSpace struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Modules []string `json:"modules"`
+}
+
+type workEntry struct {
+	ID      string `json:"id"`
+	Date    string `json:"date"`
+	Task    string `json:"task"`
+	Project string `json:"project"`
+	Minutes int    `json:"minutes"`
+	Notes   string `json:"notes"`
 }
 
 func New(database *store.Store) http.Handler {
@@ -209,7 +227,7 @@ func (a *API) putPreferences(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &p) {
 		return
 	}
-	if len(p.DisplayName) > 100 || len(p.Email) > 254 || len(p.AvatarValue()) > 2_800_000 || (p.Theme != "light" && p.Theme != "dark" && p.Theme != "system") || len(p.Currency) != 3 || len(p.Language) > 40 || len(p.Country) > 80 {
+	if len(p.DisplayName) > 100 || len(p.Email) > 254 || len(p.AvatarValue()) > 2_800_000 || (p.Theme != "light" && p.Theme != "dark" && p.Theme != "system") || len(p.Currency) != 3 || len(p.Language) > 40 || len(p.Country) > 80 || !validWorkspaceData(p) {
 		writeError(w, http.StatusBadRequest, "One or more preference values are invalid.")
 		return
 	}
@@ -224,6 +242,46 @@ func (a *API) putPreferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+}
+
+func validWorkspaceData(p preferences) bool {
+	if len(p.Spaces) > 20 || len(p.WorkEntries) > 2000 || len(p.ActiveSpaceID) > 100 {
+		return false
+	}
+	allowedModules := map[string]bool{"overview": true, "transactions": true, "expenses": true, "work": true, "insights": true, "budgets": true, "goals": true, "shopping": true}
+	seenSpaces := make(map[string]bool, len(p.Spaces))
+	activeSpaceFound := p.ActiveSpaceID == ""
+	for _, space := range p.Spaces {
+		id, name := strings.TrimSpace(space.ID), strings.TrimSpace(space.Name)
+		if id == "" || len(id) > 100 || len(name) == 0 || len(name) > 60 || len(space.Modules) == 0 || len(space.Modules) > len(allowedModules) || seenSpaces[id] {
+			return false
+		}
+		seenSpaces[id] = true
+		if id == p.ActiveSpaceID {
+			activeSpaceFound = true
+		}
+		seenModules := make(map[string]bool, len(space.Modules))
+		for _, module := range space.Modules {
+			if !allowedModules[module] || seenModules[module] {
+				return false
+			}
+			seenModules[module] = true
+		}
+	}
+	if !activeSpaceFound {
+		return false
+	}
+	seenEntries := make(map[string]bool, len(p.WorkEntries))
+	for _, entry := range p.WorkEntries {
+		if entry.ID == "" || len(entry.ID) > 100 || seenEntries[entry.ID] || entry.Task == "" || len(entry.Task) > 160 || len(entry.Project) > 120 || len(entry.Notes) > 2000 || entry.Minutes < 1 || entry.Minutes > 1440 {
+			return false
+		}
+		if _, err := time.Parse("2006-01-02", entry.Date); err != nil {
+			return false
+		}
+		seenEntries[entry.ID] = true
+	}
+	return true
 }
 
 func randomID() (string, error) {

@@ -5,7 +5,7 @@ import { ArrowDownLeft, ArrowRight, CirclePlus, Landmark, Pencil, RefreshCw, Tar
 import './FinanceWorkspace.css'
 import { adjustCachedAccountBalance, cacheFinanceCategories, clearFinanceMutation, enqueueFinanceMutation, getFinanceConflicts, getFinanceOwner, loadFinanceCategories, loadFinanceRecords, removeCachedFinanceRecord, replayFinanceOutbox, resolveFinanceConflict, saveCachedFinanceRecord, type FinanceCategory, type FinanceData, type FinanceMutation, type FinanceRecord, type FinanceResource } from '../finance-store'
 
-type Props = { resource: FinanceResource; currency: string; onSignIn: () => void; onOpenAccounts?: () => void }
+type Props = { resource: FinanceResource; currency: string; onSignIn: () => void; onOpenAccounts?: () => void; kindFilter?: 'expense' }
 type Draft = { name: string; institution: string; accountType: string; currency: string; balance: string; accountId: string; category: string; categoryId: string; description: string; amount: string; kind: string; occurredAt: string; periodStart: string; periodEnd: string; target: string; saved: string; targetDate: string }
 
 const titles: Record<FinanceResource, { title: string; description: string; add: string; icon: typeof WalletCards }> = {
@@ -79,8 +79,8 @@ function payloadFor(resource: FinanceResource, draft: Draft): FinanceData {
   return { name: draft.name.trim(), currency, targetMinor: toMinor(draft.target, currency), savedMinor: toMinor(draft.saved || '0', currency), targetDate: draft.targetDate }
 }
 
-export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts }: Props) {
-  const title = titles[resource]
+export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts, kindFilter }: Props) {
+  const title = kindFilter === 'expense' ? { ...titles.transactions, title: 'Expenses', description: 'Review and manage spending records only.' } : titles[resource]
   const { data: items = [], error, isLoading, mutate } = useSWR<FinanceRecord[], Error>(`/api/finance/${resource}`, () => loadFinanceRecords(resource), { revalidateOnFocus: true, revalidateOnReconnect: true })
   const { data: accounts = [] } = useSWR<FinanceRecord[]>(resource === 'transactions' ? '/api/finance/accounts' : null, () => loadFinanceRecords('accounts'))
   const { data: categories = [], mutate: mutateCategories } = useSWR<FinanceCategory[]>(resource === 'transactions' || resource === 'budgets' ? '/api/categories' : null, loadFinanceCategories)
@@ -143,7 +143,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts 
   const openCreate = () => {
     const firstAccount = resource === 'transactions' ? accounts[0] : undefined
     setEditing(null)
-    setDraft({ ...emptyDraft(firstAccount ? String(firstAccount.data.currency || currency) : currency), accountId: firstAccount?.id ?? '' })
+    setDraft({ ...emptyDraft(firstAccount ? String(firstAccount.data.currency || currency) : currency), kind: kindFilter ?? 'expense', accountId: firstAccount?.id ?? '' })
     setMessage('')
     setFormOpen(true)
   }
@@ -294,7 +294,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts 
     } finally { setBusy(false) }
   }
 
-  const filtered = items.filter((record) => Object.values(record.data).join(' ').toLowerCase().includes(query.toLowerCase()))
+  const filtered = items.filter((record) => (!kindFilter || record.data.kind === kindFilter) && Object.values(record.data).join(' ').toLowerCase().includes(query.toLowerCase()))
   const showAmount = (record: FinanceRecord, field: string) => formatMoney(Number(record.data[field] || 0), String(record.data.currency || currency))
   const categoryKind = resource === 'budgets' ? 'expense' : draft.kind
   const categoryField = <div className="form-field"><span>Category</span><div className="category-select-row"><select required value={draft.categoryId} onChange={(event) => { const selected = categories.find((category) => category.id === event.target.value); setDraft((current) => ({ ...current, categoryId: event.target.value, category: selected?.name ?? '' })) }}><option value="">Choose a category</option>{categories.filter((category) => category.kind === categoryKind).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select><button type="button" className="button button-secondary" onClick={() => setCategoryFormOpen(!categoryFormOpen)}>{categoryFormOpen ? 'Cancel' : 'New'}</button></div>{categoryFormOpen && <div className="new-category-form"><input aria-label="New category name" maxLength={60} value={categoryDraft} onChange={(event) => setCategoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void createCategory() } }} placeholder="Category name"/><button type="button" className="button button-primary" onClick={() => void createCategory()} disabled={categoryBusy || !categoryDraft.trim()}>{categoryBusy ? 'Addingâ€¦' : 'Add'}</button></div>}</div>
