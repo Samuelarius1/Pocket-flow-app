@@ -1,3 +1,4 @@
+import { apiFetch } from './api'
 import { getFinanceOwner } from './finance-store'
 
 export type ShoppingItem = { id: string; version: number; name: string; quantity: number; purchased: boolean; updatedAt: string }
@@ -67,7 +68,7 @@ export async function loadShoppingItems(): Promise<ListResponse> {
   if (!ownerId) throw Object.assign(new Error('Sign in to view and sync your shopping list.'), { status: 401 })
   if (navigator.onLine) {
     try {
-      const response = await fetch('/api/shopping', { credentials: 'include', cache: 'no-store' })
+      const response = await apiFetch('/api/shopping', { credentials: 'include', cache: 'no-store' })
       if (response.status === 401) throw Object.assign(new Error('Sign in to view and sync your shopping list.'), { status: 401 })
       if (!response.ok) throw new Error('Could not load your shopping list.')
       const result = await response.json() as ListResponse
@@ -142,7 +143,7 @@ export async function replayShoppingOutbox(force = false): Promise<'synced' | 'o
     if (mutation.conflict) { deferred = true; continue }
     if (!force && mutation.nextAttemptAt && mutation.nextAttemptAt > Date.now()) { deferred = true; continue }
     try {
-      const response = await fetch(`/api/shopping${mutation.operation === 'create' ? '' : `/${encodeURIComponent(mutation.recordId)}`}`, {
+      const response = await apiFetch(`/api/shopping${mutation.operation === 'create' ? '' : `/${encodeURIComponent(mutation.recordId)}`}`, {
         method: mutation.operation === 'create' ? 'POST' : mutation.operation === 'update' ? 'PUT' : 'DELETE',
         credentials: 'include',
         headers: mutation.operation === 'delete' ? undefined : { 'Content-Type': 'application/json' },

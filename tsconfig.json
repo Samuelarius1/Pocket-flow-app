@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["web/src", "web/vite.config.ts"]
+  "include": ["web/src", "web/vite.config.ts", "api/assistant.ts"]
 }

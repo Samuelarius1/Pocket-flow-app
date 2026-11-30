@@ -11,6 +11,7 @@
   "dependencies": {
     "@capacitor/android": "^8.6.2",
     "@capacitor/core": "^8.6.2",
+    "ai": "^7.0.184",
     "lucide-react": "^1.16.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
@@ -19,6 +20,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.2",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.0.0",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-const googleClientID = '908615165143-926g66u5rsihomn655uto4a64tubir7e.apps.googleusercontent.com'
+const googleClientID = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
 type GoogleCredentialResponse = { credential?: string }
 type GoogleButtonOptions = { theme: 'outline'; size: 'large'; text: 'continue_with'; shape: 'rectangular'; width: number }
@@ -28,6 +28,10 @@ export function GoogleSignInButton({ disabled, onCredential }: { disabled: boole
   }, [onCredential])
 
   useEffect(() => {
+    if (!googleClientID) {
+      setStatus('Google sign-in is not configured for this build.')
+      return
+    }
     let active = true
     let script = document.getElementById('google-identity-services') as HTMLScriptElement | null
     let observer: ResizeObserver | undefined
