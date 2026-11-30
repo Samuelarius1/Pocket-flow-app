@@ -2,6 +2,10 @@
 import { replayFinanceOutbox } from './finance-store'
 import { replayShoppingOutbox } from './shopping-store'
 
+export type SpaceModule = 'overview' | 'transactions' | 'expenses' | 'work' | 'insights' | 'budgets' | 'goals' | 'shopping'
+export type PocketSpace = { id: string; name: string; modules: SpaceModule[] }
+export type WorkEntry = { id: string; date: string; task: string; project: string; minutes: number; notes: string }
+
 export type Preferences = {
   displayName: string
   email: string
@@ -12,6 +16,9 @@ export type Preferences = {
   notifications: boolean
   privacyInsights: boolean
   avatar: string | null
+  spaces: PocketSpace[]
+  activeSpaceId: string
+  workEntries: WorkEntry[]
 }
 
 export const defaultPreferences: Preferences = {
@@ -24,6 +31,9 @@ export const defaultPreferences: Preferences = {
   notifications: true,
   privacyInsights: false,
   avatar: null,
+  spaces: [{ id: 'home', name: 'Home', modules: ['overview', 'transactions', 'expenses', 'work', 'insights'] }],
+  activeSpaceId: 'home',
+  workEntries: [],
 }
 
 const DB_NAME = 'pocketflow-local'
@@ -52,7 +62,18 @@ export function normalizePreferences(value: Partial<Preferences> | undefined): P
   const merged = { ...defaultPreferences, ...value }
   const currency = typeof merged.currency === 'string' && /^[A-Z]{3}$/.test(merged.currency) ? merged.currency : defaultPreferences.currency
   const theme = merged.theme === 'light' || merged.theme === 'dark' || merged.theme === 'system' ? merged.theme : defaultPreferences.theme
-  return { ...merged, currency, theme, country: merged.country || defaultPreferences.country, language: merged.language || defaultPreferences.language }
+  const validModules: SpaceModule[] = ['overview', 'transactions', 'expenses', 'work', 'insights', 'budgets', 'goals', 'shopping']
+  const seenSpaceIds = new Set<string>()
+  const savedSpaces = Array.isArray(merged.spaces) ? merged.spaces.flatMap((space) => {
+    if (!space?.id || !space.name?.trim() || seenSpaceIds.has(space.id)) return []
+    seenSpaceIds.add(space.id)
+    const modules = Array.isArray(space.modules) ? [...new Set(space.modules.filter((module): module is SpaceModule => validModules.includes(module)))].slice(0, 8) : []
+    return modules.length ? [{ id: space.id.slice(0, 100), name: space.name.trim().slice(0, 60), modules }] : []
+  }).slice(0, 20) : []
+  const spaces = savedSpaces.length ? savedSpaces : defaultPreferences.spaces
+  const activeSpaceId = spaces.some((space) => space.id === merged.activeSpaceId) ? merged.activeSpaceId : spaces[0].id
+  const workEntries = Array.isArray(merged.workEntries) ? merged.workEntries.filter((entry) => entry?.id && entry.date && entry.task && Number.isInteger(entry.minutes) && entry.minutes > 0).slice(0, 2000) : []
+  return { ...merged, currency, theme, spaces, activeSpaceId, workEntries, country: merged.country || defaultPreferences.country, language: merged.language || defaultPreferences.language }
 }
 
 export async function loadPreferences(): Promise<Preferences> {
