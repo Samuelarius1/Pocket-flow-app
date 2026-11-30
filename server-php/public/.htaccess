@@ -1,0 +1,9 @@
+Options -Indexes
+RewriteEngine On
+RewriteCond %{REQUEST_METHOD} =OPTIONS
+RewriteRule ^api(?:/.*)?$ index.php [QSA,L]
+RewriteRule ^api(?:/.*)?$ index.php [QSA,L]
+
+<FilesMatch "^(\.env|\.env\.example)$">
+  Require all denied
+</FilesMatch>

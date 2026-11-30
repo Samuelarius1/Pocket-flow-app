@@ -62,3 +62,5 @@ local.properties
 *.tsbuildinfo
 
 tsconfig.tsbuildinfo
+
+!**/.env.example

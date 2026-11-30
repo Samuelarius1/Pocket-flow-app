@@ -7,14 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/api/idtoken"
 )
-
-const googleOAuthClientID = "908615165143-926g66u5rsihomn655uto4a64tubir7e.apps.googleusercontent.com"
 
 var validateGoogleIDToken = idtoken.Validate
 
@@ -32,7 +31,7 @@ func (a *API) googleLogin(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	payload, err := validateGoogleIDToken(ctx, input.Credential, googleOAuthClientID)
+	payload, err := validateGoogleIDToken(ctx, input.Credential, os.Getenv("POCKETFLOW_GOOGLE_CLIENT_ID"))
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "Google sign-in could not be verified. Please try again.")
 		return
