@@ -1,5 +1,6 @@
 ﻿import { apiFetch } from '../api'
 import { useEffect, useState, type FormEvent } from 'react'
+import { formatLocalDate, localDateKey, localDateTimeInput, localTodayKey } from '../date-utils'
 import useSWR, { mutate as mutateSWR } from 'swr'
 import { ArrowDownLeft, ArrowRight, CirclePlus, Landmark, Pencil, RefreshCw, Target, Trash2, WalletCards } from 'lucide-react'
 import './FinanceWorkspace.css'
@@ -15,9 +16,9 @@ const titles: Record<FinanceResource, { title: string; description: string; add:
   goals: { title: 'Savings goals', description: 'Give the things you are saving for a place to grow.', add: 'Add a goal', icon: Target },
 }
 
-const today = new Date().toISOString().slice(0, 10)
+const today = localTodayKey()
 const monthStart = `${today.slice(0, 7)}-01`
-const emptyDraft = (currency: string): Draft => ({ name: '', institution: '', accountType: 'checking', currency, balance: '', accountId: '', category: '', categoryId: '', description: '', amount: '', kind: 'expense', occurredAt: `${today}T12:00:00Z`, periodStart: monthStart, periodEnd: today, target: '', saved: '', targetDate: '' })
+const emptyDraft = (currency: string): Draft => ({ name: '', institution: '', accountType: 'checking', currency, balance: '', accountId: '', category: '', categoryId: '', description: '', amount: '', kind: 'expense', occurredAt: `${today}T12:00`, periodStart: monthStart, periodEnd: today, target: '', saved: '', targetDate: '' })
 
 function fractionDigits(currency: string): number {
   try { return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2 } catch { return 2 }
@@ -64,7 +65,7 @@ function draftFor(record: FinanceRecord, resource: FinanceResource): Draft {
     currency: String(data.currency || 'UGX'), balance: moneyInput(Number(data.balanceMinor), String(data.currency || 'UGX')),
     accountId: String(data.accountId || ''), category: String(data.category || ''), categoryId: String(data.categoryId || ''), description: String(data.description || ''),
     amount: moneyInput(Number(data.amountMinor), String(data.currency || 'UGX')), kind: String(data.kind || 'expense'),
-    occurredAt: String(data.occurredAt || `${today}T12:00:00Z`).slice(0, 16), periodStart: String(data.periodStart || monthStart),
+    occurredAt: localDateTimeInput(String(data.occurredAt || `${today}T12:00:00`)), periodStart: String(data.periodStart || monthStart),
     periodEnd: String(data.periodEnd || today), target: moneyInput(Number(data.targetMinor), String(data.currency || 'UGX')),
     saved: moneyInput(Number(data.savedMinor), String(data.currency || 'UGX')), targetDate: String(data.targetDate || ''),
     ...(resource === 'transactions' ? {} : {}),
@@ -107,7 +108,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, kindFilter }: P
   const dailyTargetId = `manual-daily-limit-${currency.toUpperCase()}`
   const dailyTargetRecord = budgetRecords.find((record) => record.id === dailyTargetId && record.data.periodStart === today)
   const dailyTargetMinor = Number(dailyTargetRecord?.data.amountMinor || 0)
-  const dailySpentMinor = items.filter((record) => record.data.kind === 'expense' && record.data.currency === currency && String(record.data.occurredAt || '').slice(0, 10) === today).reduce((total, record) => total + Number(record.data.amountMinor || 0), 0)
+  const dailySpentMinor = items.filter((record) => record.data.kind === 'expense' && record.data.currency === currency && localDateKey(String(record.data.occurredAt || '')) === today).reduce((total, record) => total + Number(record.data.amountMinor || 0), 0)
 
   useEffect(() => {
     let active = true
@@ -358,7 +359,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, kindFilter }: P
       const amountField = resource === 'accounts' ? 'balanceMinor' : resource === 'transactions' || resource === 'budgets' ? 'amountMinor' : 'targetMinor'
       const amountLabel = resource === 'accounts' ? 'Balance' : resource === 'transactions' ? String(record.data.kind || 'transaction') : resource === 'budgets' ? 'Budget' : 'Target'
       const primary = String(record.data.name || record.data.description || record.data.category || 'Financial record')
-      const secondary = resource === 'accounts' ? `${record.data.institution || 'Personal'} Â· ${record.data.accountType || 'Account'}` : resource === 'transactions' ? `${record.data.category || 'Uncategorized'} Â· ${new Date(String(record.data.occurredAt)).toLocaleDateString()}` : resource === 'budgets' ? `${record.data.periodStart || ''} â€“ ${record.data.periodEnd || ''}` : `Saved ${showAmount(record, 'savedMinor')} of ${showAmount(record, 'targetMinor')}`
+      const secondary = resource === 'accounts' ? `${record.data.institution || 'Personal'} Â· ${record.data.accountType || 'Account'}` : resource === 'transactions' ? `${record.data.category || 'Uncategorized'} Â· ${formatLocalDate(String(record.data.occurredAt))}` : resource === 'budgets' ? `${record.data.periodStart || ''} â€“ ${record.data.periodEnd || ''}` : `Saved ${showAmount(record, 'savedMinor')} of ${showAmount(record, 'targetMinor')}`
       return <article className="finance-record panel" key={record.id}><span className="finance-record-icon"><Icon size={18}/></span><span className="finance-record-copy"><strong>{primary}</strong><small>{secondary}</small></span><span className="finance-record-value"><small>{amountLabel}</small><strong>{showAmount(record, amountField)}</strong></span><button className="icon-button" aria-label={`Edit ${primary}`} onClick={() => openEdit(record)} disabled={busy}><Pencil size={15}/></button><button className="icon-button danger-button" aria-label={`Delete ${primary}`} onClick={() => void deleteRecord(record)} disabled={busy}><Trash2 size={15}/></button></article>
     })}</section>}
     {formOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setFormOpen(false) }}><section className="finance-modal" role="dialog" aria-modal="true" aria-labelledby="finance-form-title"><div className="finance-modal-head"><span className="modal-icon"><Icon size={19}/></span><button className="modal-close" aria-label="Close form" onClick={() => setFormOpen(false)}>Ã—</button></div><p className="eyebrow">{editing ? 'UPDATE YOUR RECORD' : 'ADD A REAL RECORD'}</p><h2 id="finance-form-title">{editing ? 'Edit record' : title.add}</h2><form className="account-form" onSubmit={(event) => void saveRecord(event)}>
