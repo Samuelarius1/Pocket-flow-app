@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import useSWR, { mutate as mutateSWR } from 'swr'
 import { ArrowDownLeft, ArrowRight, CirclePlus, Landmark, Pencil, RefreshCw, Target, Trash2, WalletCards } from 'lucide-react'
 import './FinanceWorkspace.css'
-import { adjustCachedAccountBalance, cacheFinanceCategories, clearFinanceMutation, enqueueFinanceMutation, getFinanceConflicts, getFinanceOwner, loadFinanceCategories, loadFinanceRecords, removeCachedFinanceRecord, replayFinanceOutbox, resolveFinanceConflict, saveCachedFinanceRecord, type FinanceCategory, type FinanceData, type FinanceMutation, type FinanceRecord, type FinanceResource } from '../finance-store'
+import { adjustCachedAccountBalance, cacheFinanceCategories, clearFinanceMutation, enqueueFinanceMutation, ensureManualCashWallet, getFinanceConflicts, getFinanceOwner, loadFinanceCategories, loadFinanceRecords, removeCachedFinanceRecord, replayFinanceOutbox, resolveFinanceConflict, saveCachedFinanceRecord, type FinanceCategory, type FinanceData, type FinanceMutation, type FinanceRecord, type FinanceResource } from '../finance-store'
 
 type Props = { resource: FinanceResource; currency: string; onSignIn: () => void; onOpenAccounts?: () => void; kindFilter?: 'expense' }
 type Draft = { name: string; institution: string; accountType: string; currency: string; balance: string; accountId: string; category: string; categoryId: string; description: string; amount: string; kind: string; occurredAt: string; periodStart: string; periodEnd: string; target: string; saved: string; targetDate: string }
@@ -79,11 +79,15 @@ function payloadFor(resource: FinanceResource, draft: Draft): FinanceData {
   return { name: draft.name.trim(), currency, targetMinor: toMinor(draft.target, currency), savedMinor: toMinor(draft.saved || '0', currency), targetDate: draft.targetDate }
 }
 
-export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts, kindFilter }: Props) {
+export function FinanceWorkspace({ resource, currency, onSignIn, kindFilter }: Props) {
   const title = kindFilter === 'expense' ? { ...titles.transactions, title: 'Expenses', description: 'Review and manage spending records only.' } : titles[resource]
   const { data: items = [], error, isLoading, mutate } = useSWR<FinanceRecord[], Error>(`/api/finance/${resource}`, () => loadFinanceRecords(resource), { revalidateOnFocus: true, revalidateOnReconnect: true })
-  const { data: accounts = [] } = useSWR<FinanceRecord[]>(resource === 'transactions' ? '/api/finance/accounts' : null, () => loadFinanceRecords('accounts'))
+  const { data: accounts = [] } = useSWR<FinanceRecord[]>(resource === 'transactions' ? `/api/finance/accounts:${currency}` : null, async () => {
+    await ensureManualCashWallet(currency)
+    return loadFinanceRecords('accounts')
+  })
   const { data: categories = [], mutate: mutateCategories } = useSWR<FinanceCategory[]>(resource === 'transactions' || resource === 'budgets' ? '/api/categories' : null, loadFinanceCategories)
+  const { data: budgetRecords = [], mutate: mutateBudgetRecords } = useSWR<FinanceRecord[]>(resource === 'transactions' ? '/api/finance/daily-target' : null, () => loadFinanceRecords('budgets'))
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(currency))
   const [editing, setEditing] = useState<FinanceRecord | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -96,7 +100,14 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts,
   const [conflictMutation, setConflictMutation] = useState<FinanceMutation | null>(null)
   const [conflictServerRecord, setConflictServerRecord] = useState<FinanceRecord | undefined>()
   const [conflictServerLoaded, setConflictServerLoaded] = useState(false)
+  const [dailyTargetDraft, setDailyTargetDraft] = useState('')
+  const [dailyTargetEditing, setDailyTargetEditing] = useState(false)
+  const [dailyTargetBusy, setDailyTargetBusy] = useState(false)
   const Icon = title.icon
+  const dailyTargetId = `manual-daily-limit-${currency.toUpperCase()}`
+  const dailyTargetRecord = budgetRecords.find((record) => record.id === dailyTargetId && record.data.periodStart === today)
+  const dailyTargetMinor = Number(dailyTargetRecord?.data.amountMinor || 0)
+  const dailySpentMinor = items.filter((record) => record.data.kind === 'expense' && record.data.currency === currency && String(record.data.occurredAt || '').slice(0, 10) === today).reduce((total, record) => total + Number(record.data.amountMinor || 0), 0)
 
   useEffect(() => {
     let active = true
@@ -141,7 +152,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts,
   }, [mutate, resource])
 
   const openCreate = () => {
-    const firstAccount = resource === 'transactions' ? accounts[0] : undefined
+    const firstAccount = resource === 'transactions' ? accounts.find((account) => account.id === `manual-cash-${currency.toUpperCase()}`) ?? accounts[0] : undefined
     setEditing(null)
     setDraft({ ...emptyDraft(firstAccount ? String(firstAccount.data.currency || currency) : currency), kind: kindFilter ?? 'expense', accountId: firstAccount?.id ?? '' })
     setMessage('')
@@ -151,6 +162,31 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts,
   const updateDraft = (key: keyof Draft, value: string) => setDraft((current) => ({ ...current, [key]: value }))
 
   const makeRecord = (id: string, version: number, data: FinanceData): FinanceRecord => ({ id, version, data, updatedAt: new Date().toISOString() })
+
+  async function saveDailyTarget(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setDailyTargetBusy(true)
+    setMessage('')
+    try {
+      const existing = budgetRecords.find((record) => record.id === dailyTargetId)
+      const data: FinanceData = { category: 'Daily spending target', currency: currency.toUpperCase(), amountMinor: toMinor(dailyTargetDraft, currency), periodStart: today, periodEnd: today }
+      const response = await apiFetch(`/api/finance/budgets${existing ? `/${encodeURIComponent(existing.id)}` : ''}`, {
+        method: existing ? 'PUT' : 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(existing ? { version: existing.version, data } : { id: dailyTargetId, data }),
+      })
+      if (response.status === 401) { onSignIn(); throw new Error('Sign in to save your daily spending target.') }
+      if (!response.ok) throw new Error('Unable to save your daily target. Please try again.')
+      await mutateBudgetRecords()
+      setDailyTargetEditing(false)
+      setMessage('Your daily spending target is saved.')
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : 'Unable to save your daily target.')
+    } finally {
+      setDailyTargetBusy(false)
+    }
+  }
 
   async function syncNow() {
     const result = await replayFinanceOutbox(true)
@@ -294,7 +330,7 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts,
     } finally { setBusy(false) }
   }
 
-  const filtered = items.filter((record) => (!kindFilter || record.data.kind === kindFilter) && Object.values(record.data).join(' ').toLowerCase().includes(query.toLowerCase()))
+  const filtered = items.filter((record) => (!kindFilter || record.data.kind === kindFilter) && !(resource === 'budgets' && record.id.startsWith('manual-daily-limit-')) && Object.values(record.data).join(' ').toLowerCase().includes(query.toLowerCase()))
   const showAmount = (record: FinanceRecord, field: string) => formatMoney(Number(record.data[field] || 0), String(record.data.currency || currency))
   const categoryKind = resource === 'budgets' ? 'expense' : draft.kind
   const categoryField = <div className="form-field"><span>Category</span><div className="category-select-row"><select required value={draft.categoryId} onChange={(event) => { const selected = categories.find((category) => category.id === event.target.value); setDraft((current) => ({ ...current, categoryId: event.target.value, category: selected?.name ?? '' })) }}><option value="">Choose a category</option>{categories.filter((category) => category.kind === categoryKind).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select><button type="button" className="button button-secondary" onClick={() => setCategoryFormOpen(!categoryFormOpen)}>{categoryFormOpen ? 'Cancel' : 'New'}</button></div>{categoryFormOpen && <div className="new-category-form"><input aria-label="New category name" maxLength={60} value={categoryDraft} onChange={(event) => setCategoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void createCategory() } }} placeholder="Category name"/><button type="button" className="button button-primary" onClick={() => void createCategory()} disabled={categoryBusy || !categoryDraft.trim()}>{categoryBusy ? 'Addingâ€¦' : 'Add'}</button></div>}</div>
@@ -302,8 +338,12 @@ export function FinanceWorkspace({ resource, currency, onSignIn, onOpenAccounts,
   return <div className="finance-page page-stack">
     <section className="finance-page-head">
       <div><p className="eyebrow">YOUR MONEY, IN GOOD FLOW</p><h1>{title.title}</h1><p>{title.description}</p></div>
-      <div className="finance-head-actions">{resource === 'transactions' && accounts.length === 0 && <button className="button button-secondary" onClick={onOpenAccounts}>Add account</button>}<button className="button button-primary" onClick={openCreate}><CirclePlus size={16}/>{title.add}</button></div>
+      <div className="finance-head-actions"><button className="button button-primary" onClick={openCreate}><CirclePlus size={16}/>{title.add}</button></div>
     </section>
+    {resource === 'transactions' && <section className="daily-spending panel" aria-label="Daily spending summary">
+      <div className="daily-spending-main"><p className="eyebrow">TODAY&apos;S MONEY</p><div className="daily-spending-values"><div><span>Cash balance</span><strong>{formatMoney(Number(accounts.find((account) => account.id === `manual-cash-${currency.toUpperCase()}`)?.data.balanceMinor ?? accounts[0]?.data.balanceMinor ?? 0), currency)}</strong></div><div><span>Spent today</span><strong>{formatMoney(dailySpentMinor, currency)}</strong></div><div><span>{dailyTargetMinor > 0 && dailyTargetMinor >= dailySpentMinor ? 'Left in daily target' : dailyTargetMinor > 0 ? 'Over daily target' : 'Daily target'}</span><strong>{dailyTargetMinor > 0 ? formatMoney(Math.abs(dailyTargetMinor - dailySpentMinor), currency) : 'Not set'}</strong></div></div></div>
+      {dailyTargetEditing ? <form className="daily-target-form" onSubmit={(event) => void saveDailyTarget(event)}><label className="form-field"><span>How much do you plan to spend today?</span><div className="money-input-wrap"><span>{currency}</span><input required type="number" inputMode="decimal" min="0" step={fractionDigits(currency) ? 1 / (10 ** fractionDigits(currency)) : 1} value={dailyTargetDraft} onChange={(event) => setDailyTargetDraft(event.target.value)} placeholder="0"/></div></label><div className="daily-target-actions"><button type="button" className="button button-secondary" onClick={() => setDailyTargetEditing(false)}>Cancel</button><button type="submit" className="button button-primary" disabled={dailyTargetBusy}>{dailyTargetBusy ? 'Saving…' : 'Save target'}</button></div></form> : <button className="button button-secondary daily-target-toggle" onClick={() => { setDailyTargetDraft(dailyTargetMinor ? moneyInput(dailyTargetMinor, currency) : ''); setDailyTargetEditing(true) }}>{dailyTargetMinor > 0 ? 'Edit daily target' : 'Set daily target'}</button>}
+    </section>}
     <section className="finance-toolbar panel" aria-label={`${title.title} tools`}>
       <label className="finance-search"><span className="sr-only">Search {title.title.toLowerCase()}</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={`Search ${title.title.toLowerCase()}`}/></label>
       <span className="finance-sync-label"><i className={`footer-dot ${navigator.onLine ? '' : 'is-offline'}`}/>{navigator.onLine ? 'Synced records' : 'Offline records'}</span>

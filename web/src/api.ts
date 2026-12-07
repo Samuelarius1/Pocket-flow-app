@@ -22,7 +22,7 @@ function itemFromRow(row: { id: string; name: string; quantity: number; purchase
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const url = new URL(rawUrl, window.location.origin)
-  if (!url.pathname.startsWith('/api/')) return fetch(input, init)
+  if (!url.pathname.startsWith('/api/') || url.pathname === '/api/assistant') return fetch(input, init)
 
   try {
     if (url.pathname === '/api/health') return jsonResponse({ status: 'ok' })
@@ -71,6 +71,8 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       const [, resource, encodedId] = financeMatch
       const method = init?.method ?? 'GET'
       const id = encodedId ? decodeURIComponent(encodedId) : undefined
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return errorResponse('Sign in to view your financial records.', 401)
       if (method === 'GET') {
         const { data, error } = await supabase.from('financial_records').select('id,payload,version,updated_at').eq('resource', resource).order('updated_at', { ascending: false }).limit(1000)
         if (error) return errorResponse('Unable to load financial records.', 400)
