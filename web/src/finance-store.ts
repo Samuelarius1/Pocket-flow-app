@@ -1,4 +1,5 @@
 ﻿import { apiFetch } from './api'
+import { supabase } from './supabase'
 export type FinanceResource = 'accounts' | 'transactions' | 'budgets' | 'goals'
 export type FinanceData = Record<string, string | number>
 export type FinanceRecord = { id: string; version: number; data: FinanceData; updatedAt: string }
@@ -47,8 +48,8 @@ function write(storeName: string, value: unknown, key?: IDBValidKey): Promise<vo
   }))
 }
 
-export async function setFinanceOwner(ownerId: string): Promise<void> {
-  await write('preferences', ownerId, OWNER_KEY)
+export async function setFinanceOwner(ownerId: string | null): Promise<void> {
+  await write('preferences', ownerId ?? '', OWNER_KEY)
 }
 
 export async function getFinanceOwner(): Promise<string | null> {
@@ -297,6 +298,17 @@ export async function replayFinanceOutbox(force = false): Promise<'synced' | 'of
     }
   }
   return deferred ? 'service-unavailable' : 'synced'
+}
+
+export async function ensureManualCashWallet(currency: string): Promise<void> {
+  if (!navigator.onLine) return
+  if (!await getFinanceOwner()) throw new Error('Sign in to prepare your manual cash wallet.')
+  const normalizedCurrency = currency.toUpperCase()
+  if (!/^[A-Z]{3}$/.test(normalizedCurrency)) throw new Error('Choose a valid currency for your cash wallet.')
+  const { data, error } = await supabase.rpc('ensure_manual_cash_wallet', { p_currency: normalizedCurrency })
+  if (error || !data) throw new Error('Unable to prepare your manual cash wallet. Please sign in and try again.')
+  const row = data as { id: string; payload: FinanceData; version: number; updated_at: string }
+  await saveCachedFinanceRecord('accounts', { id: row.id, data: row.payload, version: row.version, updatedAt: row.updated_at })
 }
 
 export async function loadFinanceRecords(resource: FinanceResource): Promise<FinanceRecord[]> {
