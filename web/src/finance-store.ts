@@ -47,8 +47,8 @@ function write(storeName: string, value: unknown, key?: IDBValidKey): Promise<vo
   }))
 }
 
-export async function setFinanceOwner(ownerId: string): Promise<void> {
-  await write('preferences', ownerId, OWNER_KEY)
+export async function setFinanceOwner(ownerId: string | null): Promise<void> {
+  await write('preferences', ownerId ?? '', OWNER_KEY)
 }
 
 export async function getFinanceOwner(): Promise<string | null> {
