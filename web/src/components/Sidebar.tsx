@@ -2,7 +2,7 @@ import { ArrowDownLeft, ArrowRight, ArrowUpRight, Bot, ChartNoAxesCombined, Circ
 import type { PocketSpace, SpaceModule } from '../offline-store'
 import './Sidebar.css'
 
-export type Section = SpaceModule | 'accounts' | 'settings' | 'spaces'
+export type Section = SpaceModule | 'settings' | 'spaces'
 
 const moduleLinks: Record<SpaceModule, { label: string; icon: typeof LayoutDashboard }> = {
   overview: { label: 'Overview', icon: LayoutDashboard },
