@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, KeyRound, ShieldCheck, X } from 'lucide-react'
 import { GoogleSignInButton } from './GoogleSignInButton'
 import { currentRedirectUrl, supabase } from '../supabase'
@@ -15,6 +15,14 @@ export function AccountDialog({ onClose, onAuthenticated }: { onClose: () => voi
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(false)
   const [confirmationPending, setConfirmationPending] = useState(false)
+
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBusy(false)
+    }
+    window.addEventListener('pageshow', handlePageShow)
+    return () => window.removeEventListener('pageshow', handlePageShow)
+  }, [])
 
   const finishSignIn = async () => {
     const { data: { user }, error } = await supabase.auth.getUser()
@@ -63,12 +71,17 @@ export function AccountDialog({ onClose, onAuthenticated }: { onClose: () => voi
   const signInWithGoogle = async () => {
     setBusy(true)
     setError('')
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: currentRedirectUrl() },
-    })
-    if (error) {
-      setError('Google sign-in is not available yet. The provider must be configured for this Supabase project.')
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: currentRedirectUrl() },
+      })
+      if (error) {
+        setError('Google sign-in is not available yet. The provider must be configured for this Supabase project.')
+        setBusy(false)
+      }
+    } catch {
+      setError('Unable to start Google sign-in. Check your connection and try again.')
       setBusy(false)
     }
   }
